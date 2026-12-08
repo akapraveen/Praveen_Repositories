@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Treasury forecast | 13 weeks</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5ee;color:#1d3837;font:16px/1.45 "Avenir Next",Arial,sans-serif}main{max-width:1060px;margin:auto;padding:38px 24px 60px}h1,h2,p{margin:.25em 0}h1{font:normal clamp(36px,6vw,64px)/1.1 Georgia,serif;letter-spacing:-2px}h2{font:normal 26px Georgia,serif}header{border-top:5px solid #164b48;padding:18px 0 26px}small,label,th{font-size:12px;letter-spacing:.03em}select{font:inherit;color:inherit;background:white;padding:8px;border:1px solid #8d9b96;border-radius:4px}section{margin:24px 0}.toolbar,.cards{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.cards{margin-top:20px}.card{flex:1;min-width:145px;background:#fff;padding:16px;border-top:2px solid #b9c6bf}.card b{display:block;font:bold 28px Georgia,serif}.panel{background:white;padding:18px;border:1px solid #d6dcd4}.legend{color:#46615c;font-size:14px}.scroll{max-width:100%;overflow:auto}canvas{width:100%;height:245px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{text-align:right;white-space:nowrap;padding:8px 10px;border-bottom:1px solid #d6dcd4}td:first-child,th:first-child{text-align:left}.muted{color:#526863}.signal{color:#8f4913}footer{font-size:13px;border-top:1px solid #b9c6bf;padding-top:16px}
+</style><main><header><small>FP&amp;A / TREASURY</small><h1>13-week cash forecast</h1><p id="period"></p></header>
+<div class="toolbar"><h2>Funding decision</h2><label>Collection scenario <select id="scenario"><option>Base</option><option>Two-week delay</option></select></label></div><p class="muted" id="context"></p><div class="cards" id="cards"></div>
+<section class="panel"><h2>Closing liquidity</h2><p class="legend">Solid line · expected closing cash &nbsp; | &nbsp; Shaded area · simulated 10th–90th percentiles &nbsp; | &nbsp; Dashed line · minimum reserve</p><canvas id="chart" aria-label="Closing cash range and reserve. Values appear in the schedule below."></canvas></section>
+<section><h2>Weekly funding schedule</h2><div class="scroll"><table><thead><tr><th>Week ending</th><th>Collections¹</th><th>Payroll</th><th>Suppliers</th><th>Net draw²</th><th>Interest</th><th>Debt</th><th>Cash¹</th><th>P10 cash</th><th>P90 cash</th></tr></thead><tbody id="schedule"></tbody></table></div><small>¹ Scenario mean. &nbsp; ² Negative values are repayments. All amounts in assumed common currency units.</small></section>
+<section><h2>Rolling backtest</h2><p class="muted">Both policies face the same recorded receipts and assumed obligations. Only the first weekly funding action is executed before replanning.</p><div class="scroll"><table><thead><tr><th>Policy</th><th>Weeks</th><th>Below reserve</th><th>Negative cash weeks</th><th>Interest paid</th><th>Lowest cash</th></tr></thead><tbody id="comparison"></tbody></table></div></section>
+<footer>Invoice source · IBM sample on Kaggle, shared by Henry. Financing and operating costs are case assumptions. Week-end balances cannot establish intraday payroll coverage. See README.md for assumptions and references.</footer></main>
+<script>
+const data=__FORECAST_DATA__;
+const find=id=>document.getElementById(id);
+const format=x=>x.toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1});
+const date=i=>new Date(Date.parse(data.origin+'T00:00:00Z')+604800000*(i+1)).toISOString().slice(0,10);
+function draw(s){
+ const canvas=find('chart'),ctx=canvas.getContext('2d'),w=canvas.clientWidth,h=245,dpr=window.devicePixelRatio||1;
+ canvas.width=w*dpr;canvas.height=h*dpr;ctx.scale(dpr,dpr);
+ const min=Math.min(0,...s.lower),max=Math.max(data.floor,...s.upper)*1.04;
+ const x=i=>54+i*(w-72)/12,y=v=>h-28-(v-min)*(h-44)/(max-min);
+ ctx.font='11px Arial';ctx.fillStyle='#526863';
+ for(let i=0;i<=4;i++){let v=min+(max-min)*i/4;ctx.fillText(Math.round(v),3,y(v)+3);ctx.fillStyle='#dce4df';ctx.fillRect(52,y(v),w-68,1);ctx.fillStyle='#526863'}
+ ctx.beginPath();s.upper.forEach((v,i)=>i?ctx.lineTo(x(i),y(v)):ctx.moveTo(x(i),y(v)));
+ for(let i=12;i>=0;i--)ctx.lineTo(x(i),y(s.lower[i]));ctx.closePath();ctx.fillStyle='#c7e3d9';ctx.fill();
+ ctx.strokeStyle='#a4592c';ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(x(0),y(data.floor));ctx.lineTo(x(12),y(data.floor));ctx.stroke();
+ ctx.setLineDash([]);ctx.strokeStyle='#125951';ctx.lineWidth=3;ctx.beginPath();s.expected.forEach((v,i)=>i?ctx.lineTo(x(i),y(v)):ctx.moveTo(x(i),y(v)));ctx.stroke();
+ ctx.fillStyle='#526863';[0,3,6,9,12].forEach(i=>ctx.fillText('W'+(i+1),x(i)-9,h-5));
+}
+function render(){
+ const label=find('scenario').value,s=data.scenarios[label],net=s.debt[0]-data.debt;
+ find('period').textContent='Forecast as of '+data.origin+' · Week ending '+date(0)+' through '+date(12);
+ find('context').textContent=label==='Base'?'Expected settlement behavior based on the invoice history.':'All opening invoices of the two largest open customers settle 14 days later. New billings follow the base scenario.';
+ const cells=[[net>=0?'Week 1 draw':'Week 1 repayment',Math.abs(net)],['Opening cash',data.opening],['Minimum reserve',data.floor],['Peak planned debt',Math.max(...s.debt)]];
+ find('cards').innerHTML=cells.map(([label,v])=>'<div class="card"><small>'+label+'</small><b>'+format(v)+'</b></div>').join('');
+ find('schedule').innerHTML=s.debt.map((d,i)=>'<tr><td>'+date(i)+'</td>'+[s.receipts[i],data.payroll[i],data.suppliers[i],d-(i?s.debt[i-1]:data.debt),data.rate*d,d,s.expected[i],s.lower[i],s.upper[i]].map(v=>'<td>'+format(v)+'</td>').join('')+'</tr>').join('');
+ find('comparison').innerHTML=data.metrics.map(m=>'<tr>'+[m.policy,m.weeks,m.breaches,m.negative,format(m.interest),format(m.minimum)].map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('');
+ draw(s);
+}
+find('scenario').addEventListener('change',render);window.addEventListener('resize',render);render();
+</script></html>
